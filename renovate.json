@@ -1,0 +1,43 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate keeps the templates up to date: tool images in the workflows (name:tag@sha256:digest, tag and digest updated together), GitHub Actions (pinned to commit SHAs) and the NuGet packages of the .NET sample.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "custom.regex",
+    "nuget"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tool images in the workflows, written as name:tag@sha256:digest",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>[a-z0-9][a-z0-9./_-]*):(?<currentValue>[^@\\s\"']+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One PR per week for all GitHub Actions",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github-actions"
+    }
+  ],
+  "pinDigests": true,
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "timezone": "Europe/Prague",
+  "semanticCommits": "enabled"
+}

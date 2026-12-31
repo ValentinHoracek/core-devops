@@ -1,0 +1,54 @@
+name: Kubernetes manifests
+
+# Reusable: builds each app with Kustomize, the way Argo CD does, and checks the result against the Kubernetes schemas.
+on:
+  workflow_call:
+    inputs:
+      apps-directory:
+        description: Folder with the apps. Every folder below it with a kustomization.yaml is one app.
+        type: string
+        default: apps
+      argocd-directory:
+        description: Folder with the Argo CD Application files. Skipped when it does not exist.
+        type: string
+        default: argocd
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    name: Manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APPS: ${{ inputs.apps-directory }}
+      ARGOCD: ${{ inputs.argocd-directory }}
+      # Schemas for kinds that are not built into Kubernetes (Argo CD Application), pinned to a commit
+      CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/d2e317b7e8745be8edec578f8fab731be1a4a345/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # -strict also rejects unknown fields, so a typo in a field name fails
+      - name: Apps (kustomize build, kubeconform)
+        run: |
+          set -euo pipefail
+          if [ ! -d "$APPS" ]; then echo "::error::Folder '$APPS' does not exist."; exit 1; fi
+          mapfile -t apps < <(find "$APPS" -name kustomization.yaml -printf '%h\n' | sort)
+          if [ ${#apps[@]} -eq 0 ]; then echo "No kustomizations yet."; exit 0; fi
+          for app in "${apps[@]}"; do
+            echo "== ${app}"
+            docker run --rm -v "$PWD":/repo -w /repo registry.k8s.io/kustomize/kustomize:v5.8.3@sha256:429eda4a1c76a7de458d0c4ca3ded9b5d764899ff6bdaeccc1d98b1b6ee873e4 build "${app}" \
+              | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
+                  -strict -summary -schema-location default -schema-location "${CRD_SCHEMAS}" -
+          done
+
+      - name: Argo CD applications (kubeconform)
+        run: |
+          set -euo pipefail
+          if [ -z "$(find "$ARGOCD" -name '*.yaml' 2>/dev/null)" ]; then echo "No Argo CD applications."; exit 0; fi
+          docker run --rm -v "$PWD":/repo -w /repo ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
+            -strict -summary -schema-location default -schema-location "${CRD_SCHEMAS}" "$ARGOCD"

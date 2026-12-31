@@ -1,0 +1,66 @@
+name: Workflow lint
+
+# Reusable: checks that the workflows are valid and that every container image is pinned by digest.
+on:
+  workflow_call:
+    inputs:
+      image-paths:
+        description: Files and folders to search for container images, separated by spaces. Missing ones are skipped.
+        type: string
+        default: .github scripts
+      allow-variable-digests:
+        description: Also accept a digest from a variable (Bash or Ansible), for repositories that keep digests in versions.json
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+      # actionlint does not look at images inside "run:" scripts. The image must be on the same line as the command.
+      # The script is inline because a reusable workflow sees only the files of the repository that calls it.
+      # The brackets in the search pattern keep it from finding itself.
+      - name: Container images pinned by digest
+        env:
+          IMAGE_PATHS: ${{ inputs.image-paths }}
+          ALLOW_VARIABLES: ${{ inputs.allow-variable-digests }}
+        run: |
+          set -euo pipefail
+          read -ra paths <<< "$IMAGE_PATHS"
+          existing=()
+          for path in "${paths[@]}"; do
+            if [ -e "$path" ]; then existing+=("$path"); else echo "Skipping $path (does not exist)."; fi
+          done
+          if [ ${#existing[@]} -eq 0 ]; then echo "No paths to check."; exit 0; fi
+
+          pinned='@sha256:[a-f0-9]{64}'
+          if [ "$ALLOW_VARIABLES" = "true" ]; then pinned+='|@[$][{]|@[{][{]'; fi
+
+          found="$(grep -rnE --include='*.yml' --include='*.yaml' --include='*.sh' --include='*.j2' \
+            'docker[ ]run|uses[:] *docker://|^[[:space:]]*(- )?image[:]' "${existing[@]}" \
+            | grep -v '/check-image-pins.sh:' || true)"
+          bad="$(printf '%s\n' "$found" | grep -vE "$pinned" | grep -v '^$' || true)"
+
+          if [ -n "$bad" ]; then
+            while IFS= read -r line; do
+              file="${line%%:*}"
+              rest="${line#*:}"
+              echo "::error file=${file},line=${rest%%:*}::Container image without digest (use name:tag@sha256:<digest>)"
+              echo "$line"
+            done <<< "$bad"
+            exit 1
+          fi
+          echo "All container images are pinned by digest ($(printf '%s\n' "$found" | grep -vc '^$' || true) checked)."

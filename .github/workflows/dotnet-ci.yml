@@ -1,0 +1,62 @@
+name: .NET CI
+
+# Reusable: restore, build and test a .NET solution. Can also pack it and keep the NuGet packages as an artifact.
+on:
+  workflow_call:
+    inputs:
+      solution:
+        description: Path to the solution or project, e.g. Core.slnx
+        type: string
+        required: true
+      dotnet-version:
+        description: .NET SDK version
+        type: string
+        default: 10.0.x
+      pack:
+        description: Also create NuGet packages and upload them as the artifact "packages" (nothing is published)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOLUTION: ${{ inputs.solution }}
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+
+      - name: Restore
+        run: dotnet restore "$SOLUTION"
+
+      - name: Build
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test "$SOLUTION" --configuration Release --no-build
+
+      - name: Pack
+        if: inputs.pack
+        run: dotnet pack "$SOLUTION" --configuration Release --no-build --output "$RUNNER_TEMP/packages"
+
+      - name: Upload packages
+        if: inputs.pack
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages/*.nupkg
+          if-no-files-found: error

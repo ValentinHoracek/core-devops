@@ -1,0 +1,37 @@
+name: Checkov
+
+# Reusable: looks for insecure settings in infrastructure code and workflows.
+on:
+  workflow_call:
+    inputs:
+      frameworks:
+        description: Checkov frameworks, separated by spaces, e.g. "kubernetes github_actions" or "terraform"
+        type: string
+        default: github_actions
+      directory:
+        description: Folder to scan
+        type: string
+        default: .
+
+permissions:
+  contents: read
+
+jobs:
+  checkov:
+    name: Checkov
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkov
+        env:
+          FRAMEWORKS: ${{ inputs.frameworks }}
+          DIRECTORY: ${{ inputs.directory }}
+        run: |
+          set -euo pipefail
+          read -ra frameworks <<< "$FRAMEWORKS"
+          docker run --rm -v "$PWD":/data bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 -d "/data/$DIRECTORY" --framework "${frameworks[@]}" --compact --quiet

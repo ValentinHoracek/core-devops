@@ -1,0 +1,32 @@
+name: Checks
+
+# Tests the templates: every reusable workflow runs here on this repository or on a small sample in tests/.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-lint:
+    name: Lint
+    uses: ./.github/workflows/workflow-lint.yml
+
+  checkov:
+    name: Security
+    uses: ./.github/workflows/checkov.yml
+
+  dotnet:
+    name: .NET sample
+    uses: ./.github/workflows/dotnet-ci.yml
+    with:
+      solution: tests/dotnet/Sample.csproj
+      pack: true
+
+  kubernetes:
+    name: Kubernetes sample
+    uses: ./.github/workflows/kubernetes-manifests.yml
+    with:
+      apps-directory: tests/kubernetes/apps
